@@ -52,6 +52,7 @@
 					<img src="/assets/svg/delete_black_24dp.svg" title="Delete level" v-if="hasOwnershipPermissions" :class="{ disabled: !isLatestVersion }" @click="showDeleteConfirmation" class="basicIcon">
 					<img src="/assets/svg/file_upload_black_24dp.svg" title="Update level" v-if="hasOwnershipPermissions" :class="{ disabled: !isLatestVersion }" @click="updateLevel" class="basicIcon">
 					<img src="/assets/svg/edit_black_24dp.svg" title="Edit level" v-if="hasOwnershipPermissions" :class="{ disabled: editing || !isLatestVersion }" @click="editing = true" class="basicIcon">
+					<img src="/assets/svg/swap_black_24dp.svg" title="Transfer level" v-if="hasOwnershipPermissions" :class="{ disabled: !isLatestVersion }" @click="showTransferModal" class="basicIcon">
 					<img src="/assets/svg/create_new_folder_black_24dp.svg" title="Add to pack" v-if="$store.state.loggedInAccount && !$store.state.loggedInAccount.isSuspended" :class="{ disabled: !isLatestVersion }" @click="packAdder.show()" class="basicIcon">
 					<pack-adder :levelId="levelInfo.id" class="packAdder" ref="packAdder"></pack-adder>
 				</div>
@@ -147,6 +148,43 @@
 				</ButtonWithIcon>
 			</div>
 		</Modal>
+		<Modal ref="transferModal">
+			<h2 class="transferModalHeading">Transfer ownership</h2>
+			<hr />
+			<div class="transferModalBody">
+				<p>Search for the user you want to transfer this level to:</p>
+				<div style="display: flex; flex-direction:row; gap:10px">
+					<input type="text" style="flex-basis: 70%;" placeholder="Username" v-model.trim="transferSearchUsername" @keydown.enter="transferPerformUserSearch" :maxlength="USERNAME_MAX_LENGTH" name="username" autocomplete="off" class="basicTextInput">
+					<ButtonWithIcon style="flex-basis: 30%;" :class="{ disabled: !canTransferUsername }" @click="transferPerformUserSearch">
+						Search
+					</ButtonWithIcon>
+				</div>
+				<div v-if="hasTransferSearchResults" class="transferSearchResults">
+					<div v-for="searchResult in transferSearchResults" :key="searchResult.id">
+						<profile-banner 
+							:profileInfo="searchResult" 
+							:customOnClick="() => setTransferUser(searchResult)" 
+							:class="{ selected: selectedTransferUser !== null && searchResult.id === selectedTransferUser.id}">
+						</profile-banner>
+					</div>
+				</div>
+				<p>The chosen user will receive full control of this level, its downloads and loves. You cannot undo this action yourself.</p>
+				<div class="transferModalCheckboxContainer">
+					<input type="checkbox" id="transferModelAcknowledgement" class="basicCheckbox" v-model="acknowledgedTransferConsequences"><label for="transferModelAcknowledgement" class="notSelectable">
+						<em>I understand the consequences of a level transfer</em>
+					</label>
+				</div>
+			</div>
+			<hr />
+			<div class="transferModalButtons">
+				<ButtonWithIcon v-if="acknowledgedTransferConsequences && selectedTransferUser !== null" class="transferLevelButton" @click="transferLevel">
+					Transfer 
+				</ButtonWithIcon>
+				<ButtonWithIcon @click="closeTransferModal">
+					Cancel
+				</ButtonWithIcon>
+			</div>
+		</Modal>
 		<Modal ref="curatorDetailsModal">
 			<h2 style="text-align: center; margin-bottom: 5px;">Curator Votes</h2>
 			<hr style="margin-bottom: 0px;"/>
@@ -189,7 +227,7 @@ import { useStore } from '../../ts/store';
 import { Head } from '@unhead/vue/components';
 import { db } from '../../../server/ts/globals';
 import { MissionDoc, Mission } from '../../../server/ts/mission';
-import { ORIGIN, MUTABLE_MISSION_INFO_FIELDS, COMMENT_MAX_LENGTH, LEVEL_REMARKS_MAX_LENGTH } from '../../../shared/constants';
+import { ORIGIN, MUTABLE_MISSION_INFO_FIELDS, COMMENT_MAX_LENGTH, LEVEL_REMARKS_MAX_LENGTH, USERNAME_MAX_LENGTH } from '../../../shared/constants';
 import type { CodeJar } from "codejar";
 import { guessGameType, guessModification } from "../../../shared/classification";
 import Modal from '../components/Modal.vue';
@@ -206,6 +244,7 @@ const editorElement = useTemplateRef<HTMLDivElement>('editor');
 const packAdder = useTemplateRef<InstanceType<typeof PackAdder>>('packAdder');
 const deleteConfirmationModal = useTemplateRef<InstanceType<typeof Modal>>('deleteConfirmationModal');
 const curatorDetailsModal = useTemplateRef<InstanceType<typeof Modal>>('curatorDetailsModal');
+const transferModal = useTemplateRef<InstanceType<typeof Modal>>('transferModal');
 
 const levelInfo = ref<ExtendedLevelInfo>(null);
 const comments = ref<CommentInfoView[]>(null);
@@ -233,6 +272,14 @@ const currentLeaderboardScores = ref<LeaderboardScore[]>([]);
 let lbUpdateToken = 0;
 const lbStatusMessage = ref('');
 let stopWatchingPackLevels: WatchHandle = null;
+
+// Transfer
+const acknowledgedTransferConsequences = ref(false);
+const transferSearchUsername = ref('');
+const transferSearchResults = ref<ProfileInfo[]>([]); // its not actually the complete ProfileInfo
+const hasTransferSearchResults = computed(() => transferSearchResults.value.length > 0);
+const canTransferUsername = computed(() => transferSearchUsername.value !== "");
+const selectedTransferUser = ref<ProfileInfo | null>(null);
 
 const resolveCommentLinks = (commentInfos: CommentInfo[]) => {
 	const commentInfoViews = [] as CommentInfoView[];
@@ -521,6 +568,48 @@ const showDeleteConfirmation = () => {
 const closeDeleteConfirmationModal = () => {
 	deleteConfirmationModal.value.hide();
 };
+
+const showTransferModal = () => {
+	transferSearchUsername.value = "";
+	acknowledgedTransferConsequences.value = false;
+	transferSearchResults.value = [];
+	selectedTransferUser.value = null;
+	transferModal.value.show();
+};
+const closeTransferModal = () => {
+	transferModal.value.hide();
+};
+const transferLevel = async () => {
+	if (selectedTransferUser.value === null)
+		return;
+	let response = await fetch(`/api/level/${levelInfo.value.id}/transfer`, {
+		method: 'POST',
+		body: JSON.stringify({
+			userId: selectedTransferUser.value.id
+		}),
+		headers: {
+			'Content-Type': 'application/json'
+		}
+	});
+	if (response.ok) {
+		alert('Transfer successful!');
+		window.location.reload();
+	} else {
+		alert('Failed to transfer!');
+	}
+};
+const setTransferUser = (profile: ProfileInfo) => {
+	selectedTransferUser.value = profile;
+}
+const transferPerformUserSearch = async () => {
+	let response = await fetch(`/api/account/search?` + new URLSearchParams({ username: transferSearchUsername.value }).toString(), {
+		method: "GET"
+	});
+	if (response.ok) {
+		transferSearchResults.value = (await response.json()).results;
+	}
+};
+
 const updateLevel = async () => {
 	router.push({ name: 'Upload', query: { 'update-id': levelInfo.value.id } });
 };
@@ -937,6 +1026,64 @@ h3 {
 }
 .deleteLevelButton:active {
 	background: rgb(218, 76, 105) !important;
+}
+
+.transferModalHeading {
+	text-align: center;
+	color: crimson;
+	margin-bottom: 10px;
+}
+
+.transferModalBody {
+	font-size: 14px;
+	margin-bottom: 10px;
+}
+
+.transferModalCheckboxContainer {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.transferModalButtons {
+	display: flex;
+	gap: 10px;
+}
+
+.transferLevelButton {
+	background: crimson !important;
+	color: white !important;
+}
+.transferLevelButton:hover {
+	border-color: rgb(218, 76, 105) !important;
+}
+.transferLevelButton:active {
+	background: rgb(218, 76, 105) !important;
+}
+
+.transferSearchResults {
+  margin-top: 10px;
+  border-radius: 5px;
+  background: var(--background-1);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.transferSearchResults .profileBanner {
+  padding: 10px;
+}
+
+.transferSearchResults .profileBanner:hover {
+  background: var(--background-color);
+}
+
+.transferSearchResults .profileBanner.selected {
+  background: var(--background-color);
+  box-shadow: inset 0 0 0 2px var(--background-2);
 }
 
 .lbButtonContainer {

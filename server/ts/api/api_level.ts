@@ -46,6 +46,9 @@ const commentSchema = z.object({
 const curateVoteSchema = z.object({
 	vote: z.boolean().nullable()
 });
+const transferSchema = z.object({
+	userId: z.number()
+});
 const zipIdsSchema = z.object({
 	ids: z.string()
 });
@@ -831,6 +834,46 @@ export const initLevelApi = () => {
 		let mission = Mission.fromDoc(missionDoc);
 		mission.setVote(doc._id, q.vote);
 		await db.missions.updateAsync({ _id: levelId }, mission.createDoc());
+
+		res.send({ success: true });
+	});
+
+	app.post('/api/level/:levelId/transfer', async (req, res) => {
+		let { doc } = await authorize(req);
+		if (!doc) {
+			res.status(401).send("401\nInvalid token.");
+			return;
+		}
+
+		if (isSuspended(doc)) {
+			res.status(403).send("403\nAccount is suspended.");
+			return;
+		}
+
+		let levelId = await verifyLevelId(req, res);
+		if (levelId === null) return;
+
+		let q = validate(transferSchema, req.body, res);
+		if (!q) return;
+
+		// Check if the user we are transfering to exists
+		let targetUser = await db.accounts.findOneAsync({ _id: q.userId }) as AccountDoc;
+
+		if (!targetUser) {
+			res.status(403).send("403\nUser not found.");
+			return;
+		}
+
+		let missionDoc = await db.missions.findOneAsync({ _id: levelId }) as MissionDoc;
+
+		// Make sure the person transfering has permission to do so
+		if (missionDoc.addedBy !== doc._id && !doc.moderator) {
+			res.status(403).end();
+			return;
+		}
+
+		// Now do the transfer
+		await db.missions.updateAsync({ _id: levelId }, { $set: { addedBy: targetUser._id } });
 
 		res.send({ success: true });
 	});

@@ -273,6 +273,15 @@ The extended information for the given level in the form of [ExtendedLevelInfo](
 ### `PATCH` /api/level/{level-id}/unlove
 **Requires [authentication](#authentication).** Unmarks a level as loved.
 
+### `POST` /api/level/{level-id}/transfer
+**Requires [authentication](#authentication).** Transfers a level to another user.
+
+**Request body (`Content-Type: application/json`):**
+```typescript
+{
+	userId: number // The user id of the user to transfer the level to
+}
+
 ## Comment
 
 ### `POST` /api/comment/{comment-id}
@@ -508,6 +517,25 @@ Resets the password for an account using a valid reset token received via email.
 	isCurator: boolean // The new status
 }
 ```
+
+### `GET` /api/account/search
+**Requires [authentication](#authentication).** Searches for a user based on query string.
+
+**Query parameters:**
+
+Name | Type | Meaning
+--- | --- | ---
+username | `string` | The query string for searching for users. Minimum 2 characters required to initiate search.
+
+**Response body:**
+```typescript
+{
+	results: {
+		id: number,
+		username: string,
+		hasAvatar: boolean
+	}[]
+}
 
 ## Pack
 ### `GET` /api/pack/list

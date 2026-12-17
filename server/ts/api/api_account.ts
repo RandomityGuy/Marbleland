@@ -57,6 +57,9 @@ const resetPasswordSchema = z.object({
 const setCuratorSchema = z.object({
 	isCurator: z.boolean()
 });
+const searchUserSchema = z.object({
+	username: z.string().min(2)
+});
 
 export const initAccountApi = () => {
 	// Create an account
@@ -353,7 +356,7 @@ export const initAccountApi = () => {
 			lastUsed: Date.now()
 		});
 
-		await db.accounts.updateAsync({ _id: doc._id }, { $set: { tokens: doc.tokens} });
+		await db.accounts.updateAsync({ _id: doc._id }, { $set: { tokens: doc.tokens } });
 
 		setTokenCookie(res, newToken);
 		res.status(200).send({ status: 'success', token: newToken, signInInfo: await getSignInInfo(doc) });
@@ -369,7 +372,7 @@ export const initAccountApi = () => {
 
 		// Remove the token from the list
 		doc.tokens = doc.tokens.filter(x => x.value !== hashToken(token));
-		await db.accounts.updateAsync({ _id: doc._id }, { $set: { tokens: doc.tokens} });
+		await db.accounts.updateAsync({ _id: doc._id }, { $set: { tokens: doc.tokens } });
 
 		clearTokenCookie(res);
 		res.end();
@@ -753,43 +756,60 @@ export const initAccountApi = () => {
 	});
 
 	// Toggle curator status
-    app.post('/api/account/:accountId/set-curator', async (req, res) => {
-        let { doc } = await authorize(req);
-        if (!doc) {
-            res.status(401).send("401\nInvalid token.");
-            return;
-        }
+	app.post('/api/account/:accountId/set-curator', async (req, res) => {
+		let { doc } = await authorize(req);
+		if (!doc) {
+			res.status(401).send("401\nInvalid token.");
+			return;
+		}
 
-        // Only moderators can grant curator status
-        if (!doc.moderator) {
-            res.status(403).send("403\nForbidden.");
-            return;
-        }
+		// Only moderators can grant curator status
+		if (!doc.moderator) {
+			res.status(403).send("403\nForbidden.");
+			return;
+		}
 
-        let targetId = Number(req.params.accountId);
-        if (!Number.isInteger(targetId)) {
-            res.status(400).end();
-            return;
-        }
+		let targetId = Number(req.params.accountId);
+		if (!Number.isInteger(targetId)) {
+			res.status(400).end();
+			return;
+		}
 
 		let q = validate(setCuratorSchema, req.body, res);
 		if (!q) return;
 
-        let targetAccount = await db.accounts.findOneAsync({ _id: targetId }) as AccountDoc;
-        if (!targetAccount) {
-            res.status(404).send("404\nAccount not found.");
-            return;
-        }
+		let targetAccount = await db.accounts.findOneAsync({ _id: targetId }) as AccountDoc;
+		if (!targetAccount) {
+			res.status(404).send("404\nAccount not found.");
+			return;
+		}
 
-        // Set the status based on the body (true/false)
-        let isCurator = q.isCurator;
+		// Set the status based on the body (true/false)
+		let isCurator = q.isCurator;
 
-        targetAccount.curator = isCurator;
-        await db.accounts.updateAsync({ _id: targetAccount._id }, targetAccount);
+		targetAccount.curator = isCurator;
+		await db.accounts.updateAsync({ _id: targetAccount._id }, targetAccount);
 
 		// Remove curator votes from this account if it's a revoke
 		if (!isCurator) Mission.removeVotes(targetAccount._id);
 
-        res.send({ success: true, isCurator: targetAccount.curator });
-    });
+		res.send({ success: true, isCurator: targetAccount.curator });
+	});
+
+	// Search for an account
+	app.get('/api/account/search', async (req, res) => {
+		let { doc } = await authorize(req);
+		if (!doc) {
+			res.status(401).send("401\nInvalid token.");
+			return;
+		}
+
+		let q = validate(searchUserSchema, req.query, res);
+		if (!q) return;
+
+		var regexObj = new RegExp(q.username, "i");
+		let matchingUsers = await db.accounts.findAsync({ username: regexObj }).limit(50) as AccountDoc[];
+
+		res.send({ results: matchingUsers.map(x => ({ id: x._id, username: x.username, hasAvatar: fs.existsSync(path.join(SERVER_DIR, `storage/avatars/${x._id}.jpg`)) })) }); // All that is needed for ProfileBanner element
+	});
 };

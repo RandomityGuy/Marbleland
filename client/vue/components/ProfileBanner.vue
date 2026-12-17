@@ -15,7 +15,8 @@ import { ProfileInfo } from '../../../shared/types';
 
 const props = defineProps<{
 	profileInfo?: ProfileInfo,
-	secondaryText?: string
+	secondaryText?: string,
+	customOnClick?: () => void,
 }>();
 
 const router = useRouter();
@@ -26,6 +27,10 @@ const avatarSrc = computed(() => {
 });
 
 const clicked = () => {
+	if (props.customOnClick) {
+		props.customOnClick();
+		return;
+	}
 	router.push({ name: 'Profile', params: { id: props.profileInfo.id } });
 };
 </script>
